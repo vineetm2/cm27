@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { draftMessage, normalisePhone, parseLead, scoreLead } from '../src/intake.js';
 import { responseDue } from '../src/sla.js';
@@ -99,6 +102,20 @@ test('overdue leads alert once, without personal data, and retry if the webhook 
   await alertOnce(s, cfg, f, quiet);
   assert.equal(sent.length, 2);
   assert.doesNotMatch(sent[0], /Test Student|Test Parent|98765/);
+});
+
+test('daily backup is a usable copy and old ones are pruned', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm27-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const s = newStore();
+  const { id } = s.add(lead());
+  const day = (n) => ist('2026-12-28T12:00:00') + n * 86_400_000;
+  const file = s.backup(dir, day(0), 2);
+  assert.equal(s.backup(dir, day(0), 2), null);
+  assert.equal(new Store(file, config.sla).get(id).lead.studentName, 'Test Student');
+  s.backup(dir, day(1), 2);
+  s.backup(dir, day(2), 2);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.db')), ['intake-2026-12-29.db', 'intake-2026-12-30.db']);
 });
 
 // A stand-in for CMMID's REST API: ignores duplicate ids, applies eq filters.

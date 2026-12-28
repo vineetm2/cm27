@@ -7,3 +7,6 @@ data/
 *.db-*
 *.csv
 *.xlsx
+
+# Server settings, created by deploy/setup.sh
+*.env

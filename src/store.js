@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { CONSENT, scoreLead } from './intake.js';
-import { responseDue } from './sla.js';
+import { istDate, responseDue } from './sla.js';
 
 export class Store {
   constructor(path, sla) {
@@ -151,5 +151,20 @@ export class Store {
   jobFailed(job, error, now = Date.now()) {
     const wait = Math.min(30_000 * 2 ** job.attempts, 3_600_000);
     this.run('UPDATE outbox SET attempts=attempts+1, next_at=?, error=? WHERE id=?', now + wait, String(error).slice(0, 200), job.id);
+  }
+
+  // One consistent copy per day (India time). Returns the new file, or null if today's exists.
+  backup(dir, now = Date.now(), keep = 14) {
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `intake-${istDate(now)}.db`);
+    if (existsSync(file)) return null;
+    // Write under another name first, so a crash never leaves a half-written backup.
+    const partial = `${file}.partial`;
+    rmSync(partial, { force: true });
+    this.db.prepare('VACUUM INTO ?').run(partial);
+    renameSync(partial, file);
+    const old = readdirSync(dir).filter((f) => /^intake-\d{4}-\d\d-\d\d\.db$/.test(f)).sort().slice(0, -keep);
+    for (const f of old) rmSync(join(dir, f));
+    return file;
   }
 }

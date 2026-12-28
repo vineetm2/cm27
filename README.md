@@ -17,6 +17,8 @@ npm test
 - `/` is the enquiry form. Add `?utm_source=Instagram` to record the lead source.
 - `/board` is the staff lead board.
 
+To put it on a server, see [deploy/README.md](deploy/README.md).
+
 ## How a lead moves
 
 1. The form needs consent. Students under 18 are asked to have a parent fill it in. The consent time, wording and version are stored with the lead.
@@ -37,7 +39,6 @@ Set the four `CMMID_` variables, using a dedicated staff account and the publish
 
 ## Before real leads
 
-- Serve over HTTPS. Behind a proxy, pass the original `Host` header and set `TRUST_PROXY=1`.
-- Keep `DB_PATH` on a persistent, backed-up disk, and run one instance.
+- Deploy with `deploy/`, which sets up HTTPS, a persistent disk and daily backups. Elsewhere, pass the original `Host` header, set `TRUST_PROXY=1`, and run one instance.
 - Have counsel review the consent wording and set a retention period. Nothing is deleted automatically yet.
 - STOP replies arrive in WhatsApp, so a counsellor must record them on the board.

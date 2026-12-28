@@ -28,6 +28,7 @@ export function loadConfig(env = process.env) {
   return {
     port: Number(env.PORT || 3000),
     dbPath: env.DB_PATH || 'data/intake.db',
+    backupDir: env.BACKUP_DIR || null,
     baseUrl: (env.BASE_URL || 'http://localhost:3000').replace(/\/$/, ''),
     staff,
     privacyContact: env.PRIVACY_CONTACT,
