@@ -1,0 +1,39 @@
+name: cm27
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: app.env
+        format: raw # keeps $ and # in passwords exactly as typed
+    environment:
+      PORT: "3000"
+      BASE_URL: https://${DOMAIN:?run deploy/setup.sh first}
+      TRUST_PROXY: "1"
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: &logs
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logs
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:
