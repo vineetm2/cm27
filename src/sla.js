@@ -22,3 +22,4 @@ export function responseDue(from, sla) {
 
 export const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 export const istTime = (ms) => new Date(ms + IST).toISOString().slice(0, 16).replace('T', ' ');
+export const istHour = (ms) => new Date(ms + IST).toISOString().slice(0, 13);

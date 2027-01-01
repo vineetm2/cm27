@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { draftMessage, normalisePhone, parseLead, scoreLead } from '../src/intake.js';
-import { responseDue } from '../src/sla.js';
+import { expiredBackups } from '../src/backups.js';
+import { istHour, responseDue } from '../src/sla.js';
 import { Store } from '../src/store.js';
 import { Cmmid } from '../src/cmmid.js';
 import { createServer } from '../src/server.js';
@@ -104,18 +106,84 @@ test('overdue leads alert once, without personal data, and retry if the webhook 
   assert.doesNotMatch(sent[0], /Test Student|Test Parent|98765/);
 });
 
-test('daily backup is a usable copy and old ones are pruned', (t) => {
+const tempDir = (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'cm27-'));
   t.after(() => rmSync(dir, { recursive: true }));
+  return dir;
+};
+const HOUR = 3_600_000;
+
+test('one backup per hour, India time, each including leads from the hour before', (t) => {
+  const dir = tempDir(t);
   const s = newStore();
-  const { id } = s.add(lead());
-  const day = (n) => ist('2026-12-28T12:00:00') + n * 86_400_000;
-  const file = s.backup(dir, day(0), 2);
-  assert.equal(s.backup(dir, day(0), 2), null);
-  assert.equal(new Store(file, config.sla).get(id).lead.studentName, 'Test Student');
-  s.backup(dir, day(1), 2);
-  s.backup(dir, day(2), 2);
-  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.db')), ['intake-2026-12-29.db', 'intake-2026-12-30.db']);
+  const at = ist('2026-12-28T23:05:00');
+  s.add(lead());
+  assert.equal(s.backup(dir, at), join(dir, 'intake-2026-12-28T23.db'));
+  const late = s.add(lead({ student_name: 'Late Lead' })).id;
+  assert.equal(s.backup(dir, at + 50 * 60_000), null); // 23:55, same hour
+  writeFileSync(join(dir, 'intake-2026-12-28T20.db.partial'), 'left by a crash');
+  const next = s.backup(dir, at + HOUR); // 00:05, next day
+  assert.deepEqual(readdirSync(dir).sort(), ['intake-2026-12-28T23.db', 'intake-2026-12-29T00.db']);
+  const copy = new Store(next, config.sla);
+  t.after(() => copy.db.close());
+  assert.equal(copy.get(late).lead.studentName, 'Late Lead');
+});
+
+test('pruning keeps the newest hourly copies and the last copy of each recent day', (t) => {
+  const dir = tempDir(t);
+  const s = newStore();
+  for (const f of ['intake-2026-12-26.db', 'intake-2026-12-27.db', 'notes.txt']) writeFileSync(join(dir, f), ''); // before hourly backups
+  const start = ist('2026-12-28T00:00:00');
+  for (let h = 0; h < 51; h++) s.backup(dir, start + h * HOUR, { hourly: 4, daily: 4 }); // to 30 Dec 02:00
+  assert.deepEqual(readdirSync(dir).sort(), [
+    'intake-2026-12-27.db', 'intake-2026-12-28T23.db', 'intake-2026-12-29T23.db',
+    'intake-2026-12-30T00.db', 'intake-2026-12-30T01.db', 'intake-2026-12-30T02.db', 'notes.txt']);
+});
+
+test('default retention is 24 hourly and 14 daily copies, and never more than 37 files', () => {
+  let files = [];
+  let most = 0;
+  for (let h = 0; h < 40 * 24; h++) {
+    files.push(`intake-${istHour(ist('2026-12-01T00:00:00') + h * HOUR)}.db`);
+    const gone = expiredBackups(files);
+    files = files.filter((f) => !gone.includes(f));
+    most = Math.max(most, files.length);
+  }
+  assert.equal(new Set(files.map((f) => f.slice(7, 17))).size, 14);
+  assert.deepEqual(files.slice(-24).map((f) => f.slice(18, 20)), [...Array(24).keys()].map((h) => String(h).padStart(2, '0')));
+  assert.ok(most <= 37, `${most} files`);
+});
+
+test('a lead lost from the live database comes back from a backup', (t) => {
+  const root = tempDir(t);
+  const dir = join(root, 'backups');
+  const db = join(root, 'intake.db');
+  const restore = (when) => spawnSync(process.execPath, ['src/restore.js', when], {
+    cwd: join(import.meta.dirname, '..'), env: { ...process.env, DB_PATH: db, BACKUP_DIR: dir }, encoding: 'utf8' });
+  const names = () => {
+    const s = new Store(db, config.sla);
+    const found = s.list().map((r) => r.lead.studentName).sort();
+    s.db.close();
+    return found;
+  };
+
+  const live = new Store(db, config.sla);
+  live.add(lead({ student_name: 'First' }));
+  live.backup(dir, ist('2026-12-28T14:00:00'));
+  live.add(lead({ student_name: 'Second' }));
+  live.backup(dir, ist('2026-12-28T15:00:00'));
+  live.db.exec('DELETE FROM outbox; DELETE FROM events; DELETE FROM leads');
+  live.db.close();
+  assert.deepEqual(names(), []);
+
+  const missing = restore('2026-12-28T09');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Available: 2026-12-28T14, 2026-12-28T15/);
+  assert.equal(restore('2026-12-28T14').status, 0);
+  assert.deepEqual(names(), ['First']);
+  assert.equal(restore('2026-12-28').status, 0); // a date alone means that day's last copy
+  assert.deepEqual(names(), ['First', 'Second']);
+  assert.equal(readdirSync(root).filter((f) => f.startsWith('replaced-')).length, 2);
 });
 
 // A stand-in for CMMID's REST API: ignores duplicate ids, applies eq filters.

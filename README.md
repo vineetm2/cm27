@@ -37,8 +37,14 @@ Weights come from the 2027 playbook: intent 25, details 20, budget 20, decision 
 
 Set the four `CMMID_` variables, using a dedicated staff account and the publishable key. Never use the service-role key. The agent writes to `students`, `parents`, `tasks` and `activities`. It moves a lead from `new` to `contacted`, and never overwrites a status a counsellor has set.
 
+## Backups
+
+With `BACKUP_DIR` set, the app copies its database once an hour, at startup and then within about a minute of each new hour (India time). It keeps the newest 24 copies, plus the last copy of each of the 14 most recent days that have one: at most 37 files. Files are named `intake-YYYY-MM-DDTHH.db`.
+
+**A backup on the same disk as the database does not survive losing that disk.** The setup in `deploy/` keeps both on one disk, so there hourly copies cover mistakes and corruption only. [deploy/README.md](deploy/README.md#backups) covers this and how to restore.
+
 ## Before real leads
 
-- Deploy with `deploy/`, which sets up HTTPS, a persistent disk and daily backups. Elsewhere, pass the original `Host` header, set `TRUST_PROXY=1`, and run one instance.
+- Deploy with `deploy/`, which sets up HTTPS, a persistent disk and hourly backups. Elsewhere, pass the original `Host` header, set `TRUST_PROXY=1`, and run one instance.
 - Have counsel review the consent wording and set a retention period. Nothing is deleted automatically yet.
 - STOP replies arrive in WhatsApp, so a counsellor must record them on the board.
