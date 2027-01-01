@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CONSENT, scoreLead } from './intake.js';
-import { istDate, responseDue } from './sla.js';
+import { expiredBackups } from './backups.js';
+import { istHour, responseDue } from './sla.js';
 
 export class Store {
   constructor(path, sla) {
@@ -153,18 +154,18 @@ export class Store {
     this.run('UPDATE outbox SET attempts=attempts+1, next_at=?, error=? WHERE id=?', now + wait, String(error).slice(0, 200), job.id);
   }
 
-  // One consistent copy per day (India time). Returns the new file, or null if today's exists.
-  backup(dir, now = Date.now(), keep = 14) {
+  // One consistent copy per hour (India time). Returns the new file, or null if this hour's exists.
+  backup(dir, now = Date.now(), keep) {
     mkdirSync(dir, { recursive: true });
-    const file = join(dir, `intake-${istDate(now)}.db`);
+    const file = join(dir, `intake-${istHour(now)}.db`);
     if (existsSync(file)) return null;
+    // Leftovers from a crash or a full disk. Each hour has a new name, so nothing else would clear them.
+    for (const f of readdirSync(dir)) if (/^intake-.*\.db\.partial$/.test(f)) rmSync(join(dir, f));
     // Write under another name first, so a crash never leaves a half-written backup.
     const partial = `${file}.partial`;
-    rmSync(partial, { force: true });
     this.db.prepare('VACUUM INTO ?').run(partial);
     renameSync(partial, file);
-    const old = readdirSync(dir).filter((f) => /^intake-\d{4}-\d\d-\d\d\.db$/.test(f)).sort().slice(0, -keep);
-    for (const f of old) rmSync(join(dir, f));
+    for (const f of expiredBackups(readdirSync(dir), keep)) rmSync(join(dir, f));
     return file;
   }
 }

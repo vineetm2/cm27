@@ -16,7 +16,7 @@ const cmmid = config.cmmid && new Cmmid(config.cmmid);
 if (!cmmid) console.warn('CMMID sync is off. Leads queue locally until it is configured.');
 
 const stops = [every(5_000, () => syncOnce(store, cmmid)), every(15_000, () => alertOnce(store, config))];
-if (config.backupDir) stops.push(every(600_000, () => store.backup(config.backupDir)));
+if (config.backupDir) stops.push(every(60_000, () => store.backup(config.backupDir)));
 const server = createServer({ store, config });
 server.listen(config.port, () => console.log(`Form: ${config.baseUrl}/  Board: ${config.baseUrl}/board`));
 

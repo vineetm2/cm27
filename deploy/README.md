@@ -40,13 +40,21 @@ Run these from `/opt/cm27`.
 
 ## Backups
 
-The app copies its database daily to `/data/backups` and keeps 14 days. Those copies are on the same disk, so they cover mistakes, not a lost server. Provider snapshots cover that.
+The app copies its database hourly to `/data/backups`. It keeps the newest 24 copies, plus the last copy of each of the 14 most recent days that have one.
 
-To restore a day, using its date:
+**Those copies are on the same disk as the live data.** They cover mistakes and corruption, losing at most about an hour of leads. They do not survive a lost disk or server. Only the provider's snapshots cover that, so with daily snapshots a disk failure can still lose up to a day of leads.
+
+To see the copies:
+
+```
+sudo docker compose -f deploy/compose.yaml exec app ls /data/backups
+```
+
+To restore one, give its hour in India time, such as `2026-12-28T14`. A date alone, such as `2026-12-28`, restores the last copy kept from that day.
 
 ```
 sudo docker compose -f deploy/compose.yaml stop app
-sudo docker compose -f deploy/compose.yaml run --rm app node src/restore.js YYYY-MM-DD
+sudo docker compose -f deploy/compose.yaml run --rm app node src/restore.js YYYY-MM-DDTHH
 sudo docker compose -f deploy/compose.yaml up -d
 ```
 
